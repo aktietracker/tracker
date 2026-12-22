@@ -182,6 +182,29 @@ def get_nordnet_owners(allaaktier_slug: str, debug: bool = False) -> int:
     return count
 
 
+def get_avanza_owners_via_allaaktier(allaaktier_slug: str) -> int:
+    """Reserv: Avanza-ägarantal från allaaktier.se (samma sida som Nordnet)."""
+    url = f"https://allaaktier.se/{allaaktier_slug}"
+    resp = requests.get(url, headers=HEADERS, timeout=20)
+    resp.raise_for_status()
+    count = _extract_owner_count_from_html(resp.text, "Ägare Avanza")
+    if count is None or count <= 0:
+        raise RuntimeError(f"Kunde inte hitta giltigt 'Ägare Avanza' på {url} ({count}).")
+    return count
+
+
+def get_avanza_owners_with_fallback(stock: dict) -> int:
+    """Försöker Avanza direkt; om ägarantalet saknas används allaaktier.se."""
+    try:
+        return retry(lambda: get_avanza_owners(stock["avanza_id"]),
+                     attempts=2, delay=5, label=f"{stock['name']} (Avanza)")
+    except Exception as e:
+        print(f"    Avanza direkt misslyckades ({e}).")
+        print("    Använder reserv: Avanza-antal från allaaktier.se")
+        return retry(lambda: get_avanza_owners_via_allaaktier(stock["allaaktier_slug"]),
+                     label=f"{stock['name']} (Avanza via allaaktier.se)")
+
+
 # ---------------------------------------------------------------------------
 # Historik (en fil per aktie)
 # ---------------------------------------------------------------------------
@@ -374,8 +397,7 @@ def main():
 
         try:
             print("  Hämtar antal ägare hos Avanza...")
-            avanza = retry(lambda: get_avanza_owners(stock["avanza_id"]),
-                           label=f"{name} (Avanza)")
+            avanza = get_avanza_owners_with_fallback(stock)
             print(f"    Avanza: {avanza}")
 
             print("  Hämtar antal ägare hos Nordnet (via allaaktier.se)...")
